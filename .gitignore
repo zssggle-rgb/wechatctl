@@ -1,0 +1,26 @@
+# Binary output
+wechatctl
+*.exe
+
+# Xcode
+*.xcodeproj
+*.xcworkspace
+*.xcuserstate
+*.xcuserdatad
+!default.xcworkspace
+!default.xcodeproj
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# macOS
+.DS_Store
+*.dSYM
+
+# Go
+vendor/
+*.test
+coverage.txt
