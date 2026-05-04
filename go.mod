@@ -1,10 +1,13 @@
 module github.com/wechatctl
 
-go 1.21
+go 1.24
 
 toolchain go1.24.3
 
-require github.com/spf13/cobra v1.8.1
+require (
+	github.com/klauspost/compress v1.18.6
+	github.com/spf13/cobra v1.8.1
+)
 
 require (
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect

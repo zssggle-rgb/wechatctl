@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	weChatBundleID = "com.tencent.xin"
+	weChatBundleID = "WeChat" // Using name, not bundle ID, for AppleScript compatibility
 	weComBundleID  = "com.tencent.WXWork"
 )
 
