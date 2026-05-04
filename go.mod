@@ -1,4 +1,4 @@
-module github.com/wechat-wecom-transfer
+module github.com/wechatctl
 
 go 1.21
 

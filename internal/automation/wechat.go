@@ -3,6 +3,7 @@ package automation
 import (
 	"fmt"
 	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -13,15 +14,28 @@ const (
 
 // SearchResult represents a search result from WeChat
 type SearchResult struct {
-	Name string
-	Type string // "contact", "group", "message"
-	ID   string
+	Name string `json:"name"`
+	Type string `json:"type"` // "contact", "group", "message"
+	ID   string `json:"id"`
+}
+
+// Result represents a generic operation result for JSON output
+type Result struct {
+	Status    string      `json:"status"`    // "success" or "error"
+	Action    string      `json:"action"`
+	Target    string      `json:"target,omitempty"`
+	Message   string      `json:"message,omitempty"`
+	Data      interface{} `json:"data,omitempty"`
+	Error     string      `json:"error,omitempty"`
+	Timestamp string      `json:"timestamp"`
 }
 
 // WeChatAutomator handles WeChat client automation
 type WeChatAutomator struct {
 	automationDelay time.Duration
 	clickDelay      time.Duration
+	retryAttempts   int
+	cliclickPath    string
 }
 
 // NewWeChatAutomator creates a new WeChat automation instance
@@ -29,213 +43,402 @@ func NewWeChatAutomator() *WeChatAutomator {
 	return &WeChatAutomator{
 		automationDelay: 500 * time.Millisecond,
 		clickDelay:      100 * time.Millisecond,
+		retryAttempts:   3,
+		cliclickPath:    "/opt/homebrew/bin/cliclick",
 	}
 }
 
-// runAppleScript executes an AppleScript command and returns output
-func (w *WeChatAutomator) runAppleScript(script string) (string, error) {
+// RunAppleScript executes an AppleScript command and returns output (exported for external use)
+func (w *WeChatAutomator) RunAppleScript(script string) (string, error) {
 	cmd := exec.Command("osascript", "-e", script)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("AppleScript error: %v - %s", err, string(output))
 	}
-	return string(output), nil
+	return strings.TrimSpace(string(output)), nil
 }
 
-// isWeChatRunning checks if WeChat is currently running
-func (w *WeChatAutomator) isWeChatRunning() bool {
-	script := fmt.Sprintf(`tell application "System Events"
+// runShell executes a shell command
+func (w *WeChatAutomator) runShell(cmd string, args ...string) error {
+	command := exec.Command(cmd, args...)
+	return command.Run()
+}
+
+// IsWeChatRunning checks if WeChat is currently running (exported for external use)
+func (w *WeChatAutomator) IsWeChatRunning() bool {
+	script := `tell application "System Events"
     return exists (process "WeChat")
-end tell`)
-	output, err := w.runAppleScript(script)
+end tell`
+	output, err := w.RunAppleScript(script)
 	return err == nil && (output == "true" || output == "true\n")
 }
 
 // activateWeChat brings WeChat to foreground
 func (w *WeChatAutomator) activateWeChat() error {
 	script := fmt.Sprintf(`tell application "%s" to activate`, weChatBundleID)
-	_, err := w.runAppleScript(script)
-	return err
-}
-
-// SendMessage sends a text message to a recipient
-func (w *WeChatAutomator) SendMessage(recipient, message string) error {
-	// Step 1: Search for the recipient
-	if err := w.searchContact(recipient); err != nil {
-		return fmt.Errorf("search contact failed: %w", err)
+	_, err := w.RunAppleScript(script)
+	if err != nil {
+		return fmt.Errorf("failed to activate WeChat: %w", err)
 	}
-
 	time.Sleep(w.automationDelay)
-
-	// Step 2: Click on the search result to open chat
-	if err := w.clickFirstSearchResult(); err != nil {
-		return fmt.Errorf("open chat failed: %w", err)
-	}
-
-	time.Sleep(w.automationDelay)
-
-	// Step 3: Type the message
-	if err := w.typeMessage(message); err != nil {
-		return fmt.Errorf("type message failed: %w", err)
-	}
-
-	time.Sleep(w.clickDelay)
-
-	// Step 4: Send the message (Enter key)
-	if err := w.sendMessage(); err != nil {
-		return fmt.Errorf("send message failed: %w", err)
-	}
-
 	return nil
 }
 
-// searchContact searches for a contact in WeChat
-func (w *WeChatAutomator) searchContact(name string) error {
-	// Click search box using AppleScript UI scripting
-	script := fmt.Sprintf(`tell application "System Events"
-    tell process "WeChat"
-        -- Focus the search field (Cmd+F)
-        keystroke "f" using command down
-    end tell
-end tell`)
-
-	_, err := w.runAppleScript(script)
-	if err != nil {
-		return err
+// ensureWeChatRunning ensures WeChat is running before proceeding
+func (w *WeChatAutomator) ensureWeChatRunning() error {
+	if !w.IsWeChatRunning() {
+		return fmt.Errorf("WeChat is not running. Please open WeChat first")
 	}
-
-	time.Sleep(w.automationDelay)
-
-	// Type search query
-	script = fmt.Sprintf(`tell application "System Events"
-    tell process "WeChat"
-        keystroke "%s"
-    end tell
-end tell`, name)
-
-	_, err = w.runAppleScript(script)
-	return err
+	return nil
 }
 
-// clickFirstSearchResult clicks on the first search result
-func (w *WeChatAutomator) clickFirstSearchResult() error {
-	// Use System Events to click the first result
-	// This requires Accessibility permissions
+// openSearch opens the WeChat search box using Cmd+F
+func (w *WeChatAutomator) openSearch() error {
 	script := `tell application "System Events"
     tell process "WeChat"
-        -- Simulate down arrow to select first result
+        -- Press Cmd+F to open search
+        keystroke "f" using command down
+    end tell
+end tell`
+	_, err := w.RunAppleScript(script)
+	if err != nil {
+		return fmt.Errorf("failed to open search: %w", err)
+	}
+	time.Sleep(w.automationDelay)
+	return nil
+}
+
+// typeSearchQuery types the search query into the search box
+func (w *WeChatAutomator) typeSearchQuery(query string) error {
+	script := fmt.Sprintf(`tell application "System Events"
+    tell process "WeChat"
+        -- Type the search query
+        keystroke "%s"
+    end tell
+end tell`, query)
+	_, err := w.RunAppleScript(script)
+	if err != nil {
+		return fmt.Errorf("failed to type search query: %w", err)
+	}
+	time.Sleep(w.automationDelay)
+	return nil
+}
+
+// selectFirstResult presses down arrow and enter to select first search result
+func (w *WeChatAutomator) selectFirstResult() error {
+	script := `tell application "System Events"
+    tell process "WeChat"
+        -- Press down arrow to select first result
+        keystroke (ASCII character 31)
+        delay 0.1
+        -- Press enter to confirm selection
         keystroke return
     end tell
 end tell`
-
-	_, err := w.runAppleScript(script)
-	return err
+	_, err := w.RunAppleScript(script)
+	if err != nil {
+		return fmt.Errorf("failed to select first result: %w", err)
+	}
+	time.Sleep(w.automationDelay)
+	return nil
 }
 
 // typeMessage types a message into the chat input field
 func (w *WeChatAutomator) typeMessage(message string) error {
 	script := fmt.Sprintf(`tell application "System Events"
     tell process "WeChat"
-        -- Type the message
+        -- Type the message text
         keystroke "%s"
     end tell
 end tell`, message)
-
-	_, err := w.runAppleScript(script)
-	return err
+	_, err := w.RunAppleScript(script)
+	if err != nil {
+		return fmt.Errorf("failed to type message: %w", err)
+	}
+	time.Sleep(w.clickDelay)
+	return nil
 }
 
-// sendMessage sends the current message (press Enter)
+// sendMessage presses Enter to send the message
 func (w *WeChatAutomator) sendMessage() error {
 	script := `tell application "System Events"
     tell process "WeChat"
+        -- Press enter to send
         keystroke return
     end tell
 end tell`
-
-	_, err := w.runAppleScript(script)
-	return err
+	_, err := w.RunAppleScript(script)
+	if err != nil {
+		return fmt.Errorf("failed to send message: %w", err)
+	}
+	return nil
 }
 
-// Search performs a search query in WeChat
+// SendMessage sends a text message to a recipient
+func (w *WeChatAutomator) SendMessage(recipient, message string) error {
+	// Step 0: Ensure WeChat is running
+	if err := w.ensureWeChatRunning(); err != nil {
+		return err
+	}
+
+	// Step 1: Activate WeChat and bring to front
+	if err := w.activateWeChat(); err != nil {
+		return err
+	}
+
+	// Step 2: Open search with Cmd+F
+	if err := w.openSearch(); err != nil {
+		return err
+	}
+
+	// Step 3: Type the recipient name
+	if err := w.typeSearchQuery(recipient); err != nil {
+		return err
+	}
+
+	// Step 4: Select the first result
+	if err := w.selectFirstResult(); err != nil {
+		return err
+	}
+
+	// Step 5: Type the message
+	if err := w.typeMessage(message); err != nil {
+		return err
+	}
+
+	// Step 6: Send the message
+	if err := w.sendMessage(); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// Search performs a search query in WeChat and returns results
 func (w *WeChatAutomator) Search(query string) ([]SearchResult, error) {
-	// Activate WeChat first
+	// Ensure WeChat is running
+	if err := w.ensureWeChatRunning(); err != nil {
+		return nil, err
+	}
+
+	// Activate WeChat
 	if err := w.activateWeChat(); err != nil {
 		return nil, err
 	}
 
-	time.Sleep(w.automationDelay)
-
 	// Open search
-	if err := w.searchContact(query); err != nil {
+	if err := w.openSearch(); err != nil {
 		return nil, err
 	}
 
-	time.Sleep(w.automationDelay)
+	// Type search query
+	if err := w.typeSearchQuery(query); err != nil {
+		return nil, err
+	}
 
-	// For now, return a placeholder result
-	// Full implementation would read UI elements via Accessibility API
-	return []SearchResult{
-		{Name: query, Type: "contact", ID: "placeholder"},
-	}, nil
+	// Try to get search results using Accessibility API
+	// This will return up to 5 results from the search list
+	results, err := w.getSearchResults()
+	if err != nil {
+		// If we can't read results, at least return what we searched for
+		return []SearchResult{
+			{Name: query, Type: "unknown", ID: ""},
+		}, nil
+	}
+
+	return results, nil
+}
+
+// getSearchResults attempts to read search results from UI
+func (w *WeChatAutomator) getSearchResults() ([]SearchResult, error) {
+	// Use AppleScript to get UI elements from WeChat search results
+	// This is a best-effort approach - WeChat's UI may not expose all elements
+	script := `tell application "System Events"
+    tell process "WeChat"
+        -- Try to get the search result table
+        try
+            get value of static text of every UI element of scroll area 1 of window 1
+        on error
+            return ""
+        end try
+    end tell
+end tell`
+
+	output, err := w.RunAppleScript(script)
+	if err != nil || output == "" {
+		return nil, fmt.Errorf("could not read search results")
+	}
+
+	// Parse the output - each line is a result name
+	lines := strings.Split(output, "\n")
+	var results []SearchResult
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line != "" && len(results) < 10 {
+			results = append(results, SearchResult{
+				Name: line,
+				Type: w.guessResultType(line),
+				ID:   "",
+			})
+		}
+	}
+
+	if len(results) == 0 {
+		return nil, fmt.Errorf("no results found")
+	}
+
+	return results, nil
+}
+
+// guessResultType tries to guess the type of a search result based on naming patterns
+func (w *WeChatAutomator) guessResultType(name string) string {
+	lower := strings.ToLower(name)
+	if strings.Contains(lower, "群") || strings.HasSuffix(name, ")") {
+		return "group"
+	}
+	if strings.Contains(lower, "公众号") || strings.Contains(lower, "official") {
+		return "official"
+	}
+	if strings.Contains(lower, "filehelper") || lower == "文件传输助手" {
+		return "system"
+	}
+	return "contact"
+}
+
+// GetAccessibilityElement finds a UI element by its accessibility properties
+func (w *WeChatAutomator) GetAccessibilityElement(description string) (string, error) {
+	script := fmt.Sprintf(`tell application "System Events"
+    tell process "WeChat"
+        try
+            get value of first UI element whose accessibility description contains "%s"
+        on error
+            return ""
+        end try
+    end tell
+end tell`, description)
+
+	return w.RunAppleScript(script)
+}
+
+// GetWindowInfo returns information about WeChat's frontmost window
+func (w *WeChatAutomator) GetWindowInfo() (string, error) {
+	script := `tell application "System Events"
+    tell process "WeChat"
+        get properties of window 1
+    end tell
+end tell`
+
+	return w.RunAppleScript(script)
+}
+
+// ClickAt clicks at specified coordinates using cliclick
+func (w *WeChatAutomator) ClickAt(x, y int) error {
+	if _, err := exec.LookPath(w.cliclickPath); err != nil {
+		return fmt.Errorf("cliclick not found. Install with: brew install cliclick")
+	}
+
+	cmd := exec.Command(w.cliclickPath, fmt.Sprintf("c:%d,%d", x, y))
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("cliclick error: %v - %s", err, string(output))
+	}
+	return nil
+}
+
+// DoubleClickAt double-clicks at specified coordinates
+func (w *WeChatAutomator) DoubleClickAt(x, y int) error {
+	if _, err := exec.LookPath(w.cliclickPath); err != nil {
+		return fmt.Errorf("cliclick not found")
+	}
+
+	cmd := exec.Command(w.cliclickPath, fmt.Sprintf("dc:%d,%d", x, y))
+	return cmd.Run()
+}
+
+// GetLastMessage returns the last message in the current chat
+func (w *WeChatAutomator) GetLastMessage() (string, error) {
+	script := `tell application "System Events"
+    tell process "WeChat"
+        try
+            -- Try to get the last message from the chat area
+            get value of last static text of scroll area 2 of window 1
+        on error
+            return ""
+        end try
+    end tell
+end tell`
+
+	return w.RunAppleScript(script)
 }
 
 // TransferMessages transfers messages from one chat to another
 func (w *WeChatAutomator) TransferMessages(fromChat, toChat string, count int) error {
-	// Open source chat
-	if err := w.searchContact(fromChat); err != nil {
+	// Step 0: Ensure WeChat is running
+	if err := w.ensureWeChatRunning(); err != nil {
+		return err
+	}
+
+	// Step 1: Activate WeChat
+	if err := w.activateWeChat(); err != nil {
+		return err
+	}
+
+	// Step 2: Open source chat
+	if err := w.openSearch(); err != nil {
 		return fmt.Errorf("open source chat failed: %w", err)
+	}
+
+	if err := w.typeSearchQuery(fromChat); err != nil {
+		return fmt.Errorf("search source chat failed: %w", err)
+	}
+
+	if err := w.selectFirstResult(); err != nil {
+		return fmt.Errorf("select source chat failed: %w", err)
 	}
 
 	time.Sleep(w.automationDelay)
 
-	// Select messages (this is complex - would need to mark messages)
-	// For now, use a simplified approach with keyboard navigation
-
-	// Copy messages (Cmd+C)
+	// Step 3: Copy messages (Cmd+C)
 	copyScript := `tell application "System Events"
     tell process "WeChat"
         keystroke "c" using command down
     end tell
 end tell`
 
-	if _, err := w.runAppleScript(copyScript); err != nil {
+	if _, err := w.RunAppleScript(copyScript); err != nil {
 		return fmt.Errorf("copy failed: %w", err)
 	}
 
 	time.Sleep(w.clickDelay)
 
-	// Open destination chat
-	if err := w.searchContact(toChat); err != nil {
+	// Step 4: Open destination chat
+	if err := w.openSearch(); err != nil {
 		return fmt.Errorf("open destination chat failed: %w", err)
+	}
+
+	if err := w.typeSearchQuery(toChat); err != nil {
+		return fmt.Errorf("search destination chat failed: %w", err)
+	}
+
+	if err := w.selectFirstResult(); err != nil {
+		return fmt.Errorf("select destination chat failed: %w", err)
 	}
 
 	time.Sleep(w.automationDelay)
 
-	// Paste messages (Cmd+V)
+	// Step 5: Paste messages (Cmd+V)
 	pasteScript := `tell application "System Events"
     tell process "WeChat"
         keystroke "v" using command down
     end tell
 end tell`
 
-	if _, err := w.runAppleScript(pasteScript); err != nil {
+	if _, err := w.RunAppleScript(pasteScript); err != nil {
 		return fmt.Errorf("paste failed: %w", err)
 	}
 
 	time.Sleep(w.clickDelay)
 
-	// Send
+	// Step 6: Send
 	return w.sendMessage()
-}
-
-// GetAccessibilityElement finds a UI element by its accessibility properties
-func (w *WeChatAutomator) GetAccessibilityElement(role, name string) (string, error) {
-	script := fmt.Sprintf(`tell application "System Events"
-    tell process "WeChat"
-        get value of first UI element whose accessibility description = "%s"
-    end tell
-end tell`, name)
-
-	return w.runAppleScript(script)
 }

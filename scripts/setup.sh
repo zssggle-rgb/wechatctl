@@ -1,9 +1,9 @@
 #!/bin/bash
-# Setup script for wechat-wecom-transfer
+# Setup script for wechatctl
 
 set -e
 
-echo "Setting up wechat-wecom-transfer..."
+echo "Setting up wechatctl..."
 
 # Check for Go
 if ! command -v go &> /dev/null; then
@@ -24,13 +24,13 @@ if ! command -v cliclick &> /dev/null; then
 fi
 
 # Build the project
-echo "Building wechat-wecom-transfer..."
-go build -o wechat-wecom-transfer .
+echo "Building wechatctl..."
+go build -o wechatctl .
 
 echo ""
 echo "Setup complete!"
 echo ""
 echo "Next steps:"
 echo "1. Grant Accessibility permissions:"
-echo "   System Settings → Privacy & Security → Accessibility → Add wechat-wecom-transfer"
-echo "2. Run: ./wechat-wecom-transfer --help"
+echo "   System Settings → Privacy & Security → Accessibility → Add wechatctl"
+echo "2. Run: ./wechatctl --help"

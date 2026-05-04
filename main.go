@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/wechat-wecom-transfer/cmd"
+	"github.com/wechatctl/cmd"
 )
 
 func main() {

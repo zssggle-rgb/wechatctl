@@ -16,7 +16,7 @@ func NewAccessibilityHelper() *AccessibilityHelper {
 // CheckPermissions checks if the app has Accessibility permissions
 func (a *AccessibilityHelper) CheckPermissions() bool {
 	script := `tell application "System Events"
-    return exists (first process whose bundle identifier is "github.com.wechat-wecom-transfer")
+    return exists (first process whose bundle identifier is "github.com.wechatctl")
 end tell`
 	cmd := exec.Command("osascript", "-e", script)
 	output, _ := cmd.CombinedOutput()

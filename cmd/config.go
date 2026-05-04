@@ -8,7 +8,7 @@ import (
 
 var configCmd = &cobra.Command{
 	Use:   "config",
-	Short: "Configure wechat-wecom-transfer settings",
+	Short: "Configure wechatctl settings",
 	Long:  `Manage configuration for automation delays, shortcuts, and preferences.`,
 }
 

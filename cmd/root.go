@@ -8,16 +8,17 @@ import (
 )
 
 var rootCmd = &cobra.Command{
-	Use:   "wechat-wecom-transfer",
+	Use:   "wechatctl",
 	Short: "Automate WeChat client on macOS using Accessibility API and AppleScript",
-	Long: `A CLI tool to automate WeChat client operations on macOS.
+	Long: `wechatctl - A CLI tool to automate WeChat client operations on macOS.
 
 This tool uses native macOS automation technologies:
 - AppleScript for application communication
 - Accessibility API for UI element control
 - Keyboard shortcuts for navigation
 
-No database reading, no vision AI, no unofficial protocols.`,
+No database reading, no vision AI, no unofficial protocols.
+Designed for AI agent integration (OpenClaw compatible).`,
 	Version: "1.0.0",
 }
 
@@ -29,8 +30,9 @@ func Execute() {
 }
 
 func init() {
-	rootCmd.AddCommand(transferCmd)
 	rootCmd.AddCommand(sendCmd)
 	rootCmd.AddCommand(searchCmd)
+	rootCmd.AddCommand(transferCmd)
+	rootCmd.AddCommand(watchCmd)
 	rootCmd.AddCommand(configCmd)
 }

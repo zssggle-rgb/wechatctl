@@ -5,7 +5,7 @@ import (
 	"log"
 
 	"github.com/spf13/cobra"
-	"github.com/wechat-wecom-transfer/internal/automation"
+	"github.com/wechatctl/internal/automation"
 )
 
 var searchCmd = &cobra.Command{

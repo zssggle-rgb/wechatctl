@@ -2,11 +2,11 @@
 
 # Build the CLI tool
 build:
-	go build -o wechat-wecom-transfer .
+	go build -o wechatctl .
 
 # Build with XcodeGen
 xcodegen: generate
-	xcodebuild -project wechat-wecom-transfer.xcodeproj -scheme wechat-wecom-transfer -configuration Release build
+	xcodebuild -project wechatctl.xcodeproj -scheme wechatctl -configuration Release build
 
 # Generate Xcode project
 generate:
@@ -14,12 +14,12 @@ generate:
 
 # Install to /usr/local/bin
 install: build
-	sudo mv wechat-wecom-transfer /usr/local/bin/
+	sudo mv wechatctl /usr/local/bin/
 
 # Clean build artifacts
 clean:
-	rm -rf wechat-wecom-transfer
-	rm -rf wechat-wecom-transfer.xcodeproj
+	rm -rf wechatctl
+	rm -rf wechatctl.xcodeproj
 	go clean
 
 # Run tests
