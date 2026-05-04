@@ -32,6 +32,7 @@ func Execute() {
 func init() {
 	rootCmd.AddCommand(sendCmd)
 	rootCmd.AddCommand(searchCmd)
+	rootCmd.AddCommand(messagesCmd)
 	rootCmd.AddCommand(transferCmd)
 	rootCmd.AddCommand(watchCmd)
 	rootCmd.AddCommand(configCmd)

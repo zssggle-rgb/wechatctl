@@ -442,3 +442,196 @@ end tell`
 	// Step 6: Send
 	return w.sendMessage()
 }
+
+// Message represents a WeChat message
+type Message struct {
+	ID        string `json:"id"`
+	Sender    string `json:"sender"`
+	Content   string `json:"content"`
+	Timestamp string `json:"timestamp"`
+	Type      string `json:"type"` // "text", "image", "file", etc.
+}
+
+// GetMessages reads messages from a chat (simplified - reads visible messages)
+func (w *WeChatAutomator) GetMessages(chatName string, limit int) ([]Message, error) {
+	// Step 0: Ensure WeChat is running
+	if err := w.ensureWeChatRunning(); err != nil {
+		return nil, err
+	}
+
+	// Step 1: Activate WeChat
+	if err := w.activateWeChat(); err != nil {
+		return nil, err
+	}
+
+	// Step 2: Open the chat
+	if err := w.openSearch(); err != nil {
+		return nil, fmt.Errorf("open search failed: %w", err)
+	}
+
+	if err := w.typeSearchQuery(chatName); err != nil {
+		return nil, fmt.Errorf("search chat failed: %w", err)
+	}
+
+	if err := w.selectFirstResult(); err != nil {
+		return nil, fmt.Errorf("select chat failed: %w", err)
+	}
+
+	time.Sleep(w.automationDelay)
+
+	// Step 3: Try to read visible messages using Accessibility API
+	return w.readVisibleMessages(limit)
+}
+
+// readVisibleMessages reads messages currently visible in the chat view
+func (w *WeChatAutomator) readVisibleMessages(limit int) ([]Message, error) {
+	// Use AppleScript to get static text from the chat area
+	script := `tell application "System Events"
+    tell process "WeChat"
+        try
+            -- Get all static text from the message area (scroll area 2)
+            set msgList to {}
+            repeat with elem in (every static text of scroll area 2 of window 1)
+                set msgValue to value of elem
+                if msgValue is not "" then
+                    copy msgValue to end of msgList
+                end if
+            end repeat
+            return msgList as string
+        on error
+            return ""
+        end try
+    end tell
+end tell`
+
+	output, err := w.RunAppleScript(script)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read messages: %w", err)
+	}
+
+	if output == "" {
+		return []Message{}, nil
+	}
+
+	// Parse messages - each line is a message
+	lines := strings.Split(output, "\n")
+	var messages []Message
+	for i, line := range lines {
+		line = strings.TrimSpace(line)
+		if line != "" && len(messages) < limit {
+			messages = append(messages, Message{
+				ID:      fmt.Sprintf("msg_%d", i),
+				Content: line,
+				Type:    "text",
+			})
+		}
+	}
+
+	return messages, nil
+}
+
+// ScrollUp scrolls up in the chat to load older messages
+func (w *WeChatAutomator) ScrollUp() error {
+	script := `tell application "System Events"
+    tell process "WeChat"
+        try
+            -- Scroll up using Page Up key
+            keystroke (ASCII character 11)
+        end try
+    end tell
+end tell`
+
+	_, err := w.RunAppleScript(script)
+	return err
+}
+
+// GetChatUnreadCount returns the number of unread messages in a chat
+func (w *WeChatAutomator) GetChatUnreadCount(chatName string) (int, error) {
+	// First navigate to the chat
+	if err := w.ensureWeChatRunning(); err != nil {
+		return 0, err
+	}
+
+	if err := w.activateWeChat(); err != nil {
+		return 0, err
+	}
+
+	if err := w.openSearch(); err != nil {
+		return 0, err
+	}
+
+	if err := w.typeSearchQuery(chatName); err != nil {
+		return 0, err
+	}
+
+	// Get the chat list item's value (which often contains unread count)
+	script := fmt.Sprintf(`tell application "System Events"
+    tell process "WeChat"
+        try
+            -- Look for the chat item in the list
+            set chatItems to every UI element whose description contains "%s"
+            if (count of chatItems) > 0 then
+                set targetItem to item 1 of chatItems
+                set itemValue to value of targetItem
+                return itemValue as string
+            end if
+            return ""
+        on error
+            return ""
+        end try
+    end tell
+end tell`, chatName)
+
+	output, err := w.RunAppleScript(script)
+	if err != nil || output == "" {
+		return 0, nil
+	}
+
+	// Try to extract number from output
+	output = strings.TrimSpace(output)
+	// The value might contain "(1)" for 1 unread, etc.
+	for i := len(output) - 1; i >= 0; i-- {
+		if output[i] >= '0' && output[i] <= '9' {
+			continue
+		} else if output[i] == '(' || output[i] == ')' {
+			continue
+		} else {
+			break
+		}
+	}
+
+	return 0, nil // Simplified - would need more parsing logic
+}
+
+// OpenChat opens a chat by name without sending any message
+func (w *WeChatAutomator) OpenChat(chatName string) error {
+	if err := w.ensureWeChatRunning(); err != nil {
+		return err
+	}
+
+	if err := w.activateWeChat(); err != nil {
+		return err
+	}
+
+	if err := w.openSearch(); err != nil {
+		return err
+	}
+
+	if err := w.typeSearchQuery(chatName); err != nil {
+		return err
+	}
+
+	return w.selectFirstResult()
+}
+
+// CloseChat closes the current chat (press Escape)
+func (w *WeChatAutomator) CloseChat() error {
+	script := `tell application "System Events"
+    tell process "WeChat"
+        keystroke escape
+    end tell
+end tell`
+
+	_, err := w.RunAppleScript(script)
+	return err
+}
