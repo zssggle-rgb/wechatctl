@@ -83,9 +83,9 @@ func LoadOrTryWechatCli() (*Config, error) {
 	}
 
 	var cliCfg struct {
-		DBPath  string            `json:"db_path"`
-		Keys    map[string]string `json:"keys"`
-		Key     string            `json:"key"`
+		DataPath string            `json:"data_path"`
+		Keys     map[string]string `json:"keys"`
+		Key      string            `json:"key"`
 	}
 	if err := json.Unmarshal(data, &cliCfg); err != nil {
 		return nil, fmt.Errorf("failed to parse wechat-cli config: %w", err)
@@ -93,7 +93,7 @@ func LoadOrTryWechatCli() (*Config, error) {
 
 	return &Config{
 		Version:     "1.0.0",
-		DataPath:    cliCfg.DBPath,
+		DataPath:    cliCfg.DataPath,
 		Keys:        cliCfg.Keys,
 		FallbackKey: cliCfg.Key,
 	}, nil
