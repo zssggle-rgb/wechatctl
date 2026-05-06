@@ -104,35 +104,38 @@ end tell`
 	if err != nil {
 		return fmt.Errorf("failed to open search: %w", err)
 	}
-	time.Sleep(w.automationDelay)
+	time.Sleep(w.automationDelay * 2) // Give more time for search dialog to appear
 	return nil
 }
 
-// typeSearchQuery types the search query into the search box
+// typeSearchQuery types the search query into the search box (using clipboard paste to avoid IME issues)
 func (w *WeChatAutomator) typeSearchQuery(query string) error {
-	script := fmt.Sprintf(`tell application "System Events"
+	// Copy to clipboard then paste (avoids IME input method issues)
+	cmd := exec.Command("bash", "-c", fmt.Sprintf("printf '%%s' '%s' | pbcopy", query))
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("failed to copy to clipboard: %w", err)
+	}
+	time.Sleep(100 * time.Millisecond)
+
+	script := `tell application "System Events"
     tell process "WeChat"
-        -- Type the search query
-        keystroke "%s"
+        keystroke "v" using command down
     end tell
-end tell`, query)
+end tell`
 	_, err := w.RunAppleScript(script)
 	if err != nil {
-		return fmt.Errorf("failed to type search query: %w", err)
+		return fmt.Errorf("failed to paste search query: %w", err)
 	}
 	time.Sleep(w.automationDelay)
 	return nil
 }
 
-// selectFirstResult presses down arrow and enter to select first search result
+// selectFirstResult presses Enter to select the first search result (no arrow key needed)
 func (w *WeChatAutomator) selectFirstResult() error {
 	script := `tell application "System Events"
     tell process "WeChat"
-        -- Press down arrow to select first result
-        keystroke (ASCII character 31)
-        delay 0.1
-        -- Press enter to confirm selection
-        keystroke return
+        -- Press Enter to select first result
+        key code 36
     end tell
 end tell`
 	_, err := w.RunAppleScript(script)
@@ -143,17 +146,23 @@ end tell`
 	return nil
 }
 
-// typeMessage types a message into the chat input field
+// typeMessage types a message into the chat input field (using clipboard paste)
 func (w *WeChatAutomator) typeMessage(message string) error {
-	script := fmt.Sprintf(`tell application "System Events"
+	// Copy to clipboard then paste (avoids IME input method issues)
+	cmd := exec.Command("bash", "-c", fmt.Sprintf("printf '%%s' '%s' | pbcopy", message))
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("failed to copy message to clipboard: %w", err)
+	}
+	time.Sleep(100 * time.Millisecond)
+
+	script := `tell application "System Events"
     tell process "WeChat"
-        -- Type the message text
-        keystroke "%s"
+        keystroke "v" using command down
     end tell
-end tell`, message)
+end tell`
 	_, err := w.RunAppleScript(script)
 	if err != nil {
-		return fmt.Errorf("failed to type message: %w", err)
+		return fmt.Errorf("failed to paste message: %w", err)
 	}
 	time.Sleep(w.clickDelay)
 	return nil
@@ -163,8 +172,8 @@ end tell`, message)
 func (w *WeChatAutomator) sendMessage() error {
 	script := `tell application "System Events"
     tell process "WeChat"
-        -- Press enter to send
-        keystroke return
+        -- Press Enter to send (use key code for reliability)
+        key code 36
     end tell
 end tell`
 	_, err := w.RunAppleScript(script)
@@ -174,44 +183,101 @@ end tell`
 	return nil
 }
 
+// clickChatInput clicks on the chat message input area
+func (w *WeChatAutomator) clickChatInput() error {
+	// Use cliclick to click on the chat input area
+	// WeChat window is typically around 918x657, input is at bottom
+	// Click at bottom center of the chat view area
+	cmd := exec.Command("/opt/homebrew/bin/cliclick", "c:700,600")
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("failed to click chat input: %w", err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	return nil
+}
+
 // SendMessage sends a text message to a recipient
 func (w *WeChatAutomator) SendMessage(recipient, message string) error {
-	// Step 0: Ensure WeChat is running
-	if err := w.ensureWeChatRunning(); err != nil {
-		return err
+	// Ensure WeChat is running
+	if !w.IsWeChatRunning() {
+		return fmt.Errorf("WeChat is not running")
 	}
 
-	// Step 1: Activate WeChat and bring to front
-	if err := w.activateWeChat(); err != nil {
-		return err
+	// Escape any open dialogs first
+	w.escapeThenActivate()
+
+	// Copy recipient to clipboard
+	if err := exec.Command("bash", "-c", fmt.Sprintf("printf '%%s' '%s' | pbcopy", recipient)).Run(); err != nil {
+		return fmt.Errorf("failed to copy recipient to clipboard: %w", err)
 	}
 
-	// Step 2: Open search with Cmd+F
-	if err := w.openSearch(); err != nil {
-		return err
+	script := `tell application "System Events"
+    tell process "WeChat"
+        set frontmost to true
+        delay 0.3
+
+        -- Open search with Cmd+F
+        keystroke "f" using command down
+        delay 1.0
+
+        -- Paste recipient name from clipboard
+        keystroke "v" using command down
+        delay 2.5
+
+        -- Press Enter to select first result (the contact)
+        key code 36
+        delay 2.0
+
+        -- Click on chat input area at bottom of window
+        click at {1094, 744}
+        delay 0.5
+    end tell
+end tell`
+
+	_, err := w.RunAppleScript(script)
+	if err != nil {
+		return fmt.Errorf("AppleScript error searching recipient: %w", err)
 	}
 
-	// Step 3: Type the recipient name
-	if err := w.typeSearchQuery(recipient); err != nil {
-		return err
+	// Copy message to clipboard
+	if err := exec.Command("bash", "-c", fmt.Sprintf("printf '%%s' '%s' | pbcopy", message)).Run(); err != nil {
+		return fmt.Errorf("failed to copy message to clipboard: %w", err)
 	}
 
-	// Step 4: Select the first result
-	if err := w.selectFirstResult(); err != nil {
-		return err
-	}
+	// Paste and send
+	pasteSendScript := `tell application "System Events"
+    tell process "WeChat"
+        -- Paste message from clipboard
+        keystroke "v" using command down
+        delay 0.5
 
-	// Step 5: Type the message
-	if err := w.typeMessage(message); err != nil {
-		return err
-	}
+        -- Send with Enter
+        key code 36
+    end tell
+end tell`
 
-	// Step 6: Send the message
-	if err := w.sendMessage(); err != nil {
-		return err
+	_, err = w.RunAppleScript(pasteSendScript)
+	if err != nil {
+		return fmt.Errorf("AppleScript error sending message: %w", err)
 	}
 
 	return nil
+}
+
+// escapeThenActivate presses Escape then reactivates WeChat to clear any dialogs
+func (w *WeChatAutomator) escapeThenActivate() {
+	w.RunAppleScript(`tell application "System Events"
+    tell process "WeChat"
+        key code 53
+    end tell
+end tell`)
+	w.RunAppleScript(`tell application "WeChat" to activate`)
+	time.Sleep(300 * time.Millisecond)
+	w.RunAppleScript(`tell application "System Events"
+    tell process "WeChat"
+        set frontmost to true
+    end tell
+end tell`)
 }
 
 // Search performs a search query in WeChat and returns results

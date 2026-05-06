@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 )
 
 // Client for AI API calls
@@ -51,14 +52,18 @@ func NewClient(apiKey string) *Client {
 	if apiKey == "" {
 		apiKey = os.Getenv("ZHIPU_API_KEY")
 	}
-	
-	baseURL := "https://open.bigmodel.cn/api/anthropic/v1"
-	
+	if apiKey == "" {
+		apiKey = os.Getenv("TOKEN_PLAN_API_KEY")
+	}
+
+	// Use TokenPlan API which is compatible with Anthropic protocol
+	baseURL := "https://token-plan-cn.xiaomimimo.com/anthropic/v1"
+
 	return &Client{
 		apiKey:  apiKey,
 		baseURL: baseURL,
 		client: &http.Client{
-			Timeout: 60 * 1e9,
+			Timeout: 60 * time.Second,
 		},
 	}
 }

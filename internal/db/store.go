@@ -528,3 +528,60 @@ func appMsgSubLabel(sub int) string {
 func IsGroupChat(usrName string) bool {
 	return strings.HasSuffix(usrName, "@chatroom")
 }
+
+// ChatSession represents a chat session from session list
+type ChatSession struct {
+	UsrName         string `json:"usr_name"`
+	Type            int    `json:"type"`
+	UnreadCount     int    `json:"unread_count"`
+	LastTimestamp   int64  `json:"last_timestamp"`
+	LastMsgLocalID  int64  `json:"last_msg_local_id"`
+	LastMsgType     int    `json:"last_msg_type"`
+	LastMsgSubType  int    `json:"last_msg_sub_type"`
+	LastMsgSender   string `json:"last_msg_sender"`
+	Summary         string `json:"summary"`
+	Draft           string `json:"draft"`
+}
+
+// ListRecentChats returns recent chat sessions from the session database
+func (s *Store) ListRecentChats(limit int) ([]ChatSession, error) {
+	dbName := "session/session.db"
+	key := s.keyForDB(dbName)
+	if key == "" {
+		return nil, fmt.Errorf("no key for session database")
+	}
+
+	query := fmt.Sprintf(`SELECT username, type, unread_count, last_timestamp,
+		last_msg_locald_id, last_msg_type, last_msg_sub_type, last_msg_sender,
+		IFNULL(summary,'') AS summary, IFNULL(draft,'') AS draft
+		FROM SessionTable ORDER BY last_timestamp DESC LIMIT %d`, limit)
+
+	rows, err := s.query(dbName, query)
+	if err != nil {
+		return nil, err
+	}
+
+	var sessions []ChatSession
+	for _, r := range rows {
+		lastID, _ := strconv.ParseInt(r["last_msg_locald_id"], 10, 64)
+		ts, _ := strconv.ParseInt(r["last_timestamp"], 10, 64)
+		msgType, _ := strconv.Atoi(r["last_msg_type"])
+		subType, _ := strconv.Atoi(r["last_msg_sub_type"])
+		unread, _ := strconv.Atoi(r["unread_count"])
+		typ, _ := strconv.Atoi(r["type"])
+
+		sessions = append(sessions, ChatSession{
+			UsrName:        r["username"],
+			Type:           typ,
+			UnreadCount:    unread,
+			LastTimestamp:  ts,
+			LastMsgLocalID: lastID,
+			LastMsgType:    msgType,
+			LastMsgSubType: subType,
+			LastMsgSender:  r["last_msg_sender"],
+			Summary:        r["summary"],
+			Draft:          r["draft"],
+		})
+	}
+	return sessions, nil
+}
